@@ -1,4 +1,3 @@
-
 name: PKLauncher Android APK
 
 on:
@@ -33,6 +32,9 @@ jobs:
       - name: Instalar dependencias
         run: npm ci
 
+      - name: Empaquetar JavaScript para Android
+        run: npx --yes esbuild@0.25.12 www/js/app.js --bundle --platform=browser --format=esm --outfile=www/js/app.bundle.js
+
       - name: Sincronizar Capacitor
         run: npx cap sync android
 
@@ -49,4 +51,3 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
-
