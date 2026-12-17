@@ -1,0 +1,6 @@
+{
+  "appId": "com.pklauncher.app",
+  "appName": "PKLauncher",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}

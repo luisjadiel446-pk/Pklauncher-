@@ -1,0 +1,130 @@
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: Arial, sans-serif;
+    background: #10131c;
+    color: white;
+
+    min-height: 100vh;
+    overflow: hidden;
+}
+
+#launcher {
+    min-height: 100vh;
+
+    display: flex;
+    flex-direction: column;
+
+    padding: 25px 18px;
+}
+
+.top {
+    text-align: center;
+    margin-top: 35px;
+}
+
+#fecha {
+    font-size: 16px;
+    color: #aeb6ca;
+}
+
+#hora {
+    font-size: 58px;
+    font-weight: bold;
+    margin-top: 8px;
+}
+
+.escritorio {
+    flex: 1;
+
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.mensaje {
+    text-align: center;
+    font-size: 25px;
+    font-weight: bold;
+}
+
+.mensaje p {
+    margin-top: 10px;
+    font-size: 13px;
+    font-weight: normal;
+    color: #929bb0;
+}
+
+#aplicaciones {
+    display: grid;
+
+    grid-template-columns: repeat(4, 1fr);
+
+    gap: 20px;
+
+    margin-top: 35px;
+}
+
+.dock {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+
+    background: #202635;
+
+    padding: 18px 10px;
+
+    border-radius: 20px;
+
+    margin-bottom: 10px;
+}
+
+.dock-item {
+    color: #dce4f8;
+    font-size: 13px;
+}
+
+.app-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+
+    gap: 9px;
+
+    border: none;
+    background: transparent;
+
+    color: white;
+    font-size: 12px;
+
+    min-width: 0;
+    cursor: pointer;
+}
+
+.app-icon {
+    width: 52px;
+    height: 52px;
+
+    object-fit: contain;
+
+    border-radius: 13px;
+}
+
+.app-item:active {
+    opacity: 0.65;
+}
+
+#aplicaciones {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    align-items: start;
+}
+
+#aplicaciones p {
+    grid-column: 1 / -1;
+    text-align: center;
+    color: #929bb0;
+}
