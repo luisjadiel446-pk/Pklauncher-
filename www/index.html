@@ -1,13 +1,103 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#080A0F"><title>PKLauncher Nova</title><link rel="stylesheet" href="css/style.css"></head><body><main id="launcher">
-<header class="top"><div><div id="hora">--:--</div><div id="fecha"></div></div><button class="round-button" id="quickButton">☷</button></header>
-<section id="homeScreen" class="home-screen"><div class="brand"><b>PK</b><div><small>PKLAUNCHER</small><h1>Nova <i>1.0</i></h1><p>Tu Android, a tu estilo.</p></div></div>
-<section><header><h2>Favoritos</h2><button id="manageFavorites">Organizar</button></header><div id="favorites" class="app-grid"></div></section>
-<section class="folder-section"><header><h2>Carpetas</h2><button id="newFolder">＋ Nueva</button></header><div id="folders" class="folder-grid"></div></section>
-<footer><div id="dock" class="dock"></div><button id="openDrawer" class="drawer-link">⌃<small>Todas las aplicaciones</small></button></footer></section>
-<section id="drawerScreen" class="drawer-screen hidden"><header class="drawer-head"><button id="closeDrawer" class="round-button">‹</button><h2>Aplicaciones</h2><button id="reloadApps" class="round-button">↻</button></header><input id="appSearch" class="search" placeholder="Buscar aplicaciones..."><small id="appCount"></small><div id="appList" class="app-grid drawer-grid"></div></section>
-<section id="settingsScreen" class="overlay hidden"><div class="panel"><header><h2>Personalización</h2><button class="close-overlay round-button">×</button></header>
-<label>Color de acento <input id="accentPicker" type="color"></label><label>Tamaño de iconos <select id="iconSize"><option value="44">Pequeño</option><option value="52">Normal</option><option value="60">Grande</option></select></label><label>Fondo <select id="wallpaperSelect"><option value="nova">Nova azul</option><option value="midnight">Medianoche</option><option value="aurora">Aurora</option></select></label><label>Perfil <select id="profileSelect"><option>Personal</option><option>Trabajo</option><option>Juego</option></select></label>
-<div class="actions"><button id="exportBackup">Exportar copia</button><button id="importBackup">Importar copia</button><input id="backupFile" type="file" accept=".json,application/json" hidden></div><p>Los perfiles guardan favoritos, dock y carpetas por separado.</p></div></section>
-<section id="quickPanel" class="overlay hidden"><div class="panel"><header><h2>Panel Nova</h2><button class="close-overlay round-button">×</button></header><button id="quickSearch">Buscar aplicaciones</button><button id="quickSettings">Personalización</button><button id="quickProfile">Cambiar perfil</button><p>Accesos internos; no cambian los controles del sistema Android.</p></div></section>
-<section id="folderOverlay" class="overlay hidden"><div class="panel"><header><h2>Carpetas</h2><button class="close-overlay round-button">×</button></header><div class="create-row"><input id="folderNameInput" maxlength="24" placeholder="Nombre de carpeta"><button id="createFolderButton">Crear</button></div><div id="folderList" class="folder-grid"></div><div id="folderContents" class="app-grid"></div><button id="addCurrentApp" class="hidden">Añadir aplicación seleccionada</button></div></section>
-<div id="contextMenu" class="context-menu hidden"></div><div id="toast" class="toast"></div></main><script type="module" src="js/app.bundle.js"></script></body></html>
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#080A0F">
+<title>PKLauncher Nova</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="launcher">
+  <header class="status-row">
+    <div><div id="clock">--:--</div><div id="date"></div></div>
+    <button id="settingsButton" class="round-btn" aria-label="Ajustes">⚙</button>
+  </header>
+
+  <section id="homeScreen" class="home-screen" aria-label="Escritorio">
+    <div class="welcome"><span id="greeting">Bienvenido</span><small id="homeDate"></small></div>
+    <section class="home-section">
+      <header class="section-head"><h2>Favoritos</h2><button id="editFavorites">Editar</button></header>
+      <div id="favorites" class="app-grid"></div>
+    </section>
+    <section class="home-section">
+      <header class="section-head"><h2>Carpetas</h2><button id="createFolder">＋ Nueva</button></header>
+      <div id="folders" class="folder-row"></div>
+    </section>
+    <div class="flex-space"></div>
+    <div id="dock" class="dock"></div>
+    <button id="drawerHint" class="drawer-hint"><span>⌃</span><small>Desliza hacia arriba</small></button>
+  </section>
+
+  <section id="drawerScreen" class="drawer-screen hidden" aria-label="Cajón de aplicaciones">
+    <div class="drawer-grabber"></div>
+    <header class="drawer-top">
+      <button id="closeDrawer" class="round-btn" aria-label="Cerrar">⌄</button>
+      <div><h1>Aplicaciones</h1><small id="appCount">0 aplicaciones</small></div>
+      <button id="refreshApps" class="round-btn" aria-label="Actualizar">↻</button>
+    </header>
+    <input id="appSearch" class="search-field" type="search" placeholder="Buscar aplicaciones..." autocomplete="off">
+    <nav class="filter-tabs">
+      <button class="filter-tab active" data-filter="all">Todas</button>
+      <button class="filter-tab" data-filter="favorites">Favoritas</button>
+      <button class="filter-tab" data-filter="recent">Recientes</button>
+    </nav>
+    <div id="appList" class="app-grid drawer-grid"></div>
+  </section>
+
+  <section id="settingsScreen" class="sheet hidden">
+    <div class="sheet-card">
+      <header class="sheet-title"><div><small>PKLAUNCHER NOVA</small><h2>Ajustes</h2></div><button class="round-btn close-sheet">×</button></header>
+      <button class="setting-item" id="appearanceButton"><span><b>Apariencia</b><small>Colores, iconos y fondos</small></span><span>›</span></button>
+      <button class="setting-item" id="hiddenButton"><span><b>Aplicaciones ocultas</b><small>Ocultar o restaurar aplicaciones</small></span><span>›</span></button>
+      <button class="setting-item" id="profilesButton"><span><b>Perfiles</b><small>Escritorios independientes</small></span><span>›</span></button>
+      <button class="setting-item" id="backupExport">Exportar copia de seguridad <span>↓</span></button>
+      <button class="setting-item" id="backupImport">Importar copia de seguridad <span>↑</span></button>
+      <input id="backupInput" type="file" accept="application/json,.json" hidden>
+      <p class="hint-text">Los cambios se guardan automáticamente en este dispositivo.</p>
+    </div>
+  </section>
+
+  <section id="appearanceScreen" class="sheet hidden">
+    <div class="sheet-card">
+      <header class="sheet-title"><div><small>PERSONALIZACIÓN</small><h2>Apariencia</h2></div><button class="round-btn close-sheet">×</button></header>
+      <label class="setting-control">Color de acento <input id="accentInput" type="color"></label>
+      <label class="setting-control">Tamaño de iconos <select id="iconSize"><option value="44">Pequeño</option><option value="52">Normal</option><option value="60">Grande</option></select></label>
+      <label class="setting-control">Fondo predeterminado <select id="wallpaper"><option value="nova">Nova</option><option value="midnight">Medianoche</option><option value="aurora">Aurora</option></select></label>
+      <button id="galleryButton" class="setting-item">Elegir imagen de galería <span>＋</span></button>
+      <input id="galleryInput" type="file" accept="image/*" hidden>
+      <button id="resetWallpaper" class="setting-item">Restablecer fondo</button>
+      <p class="hint-text">La imagen elegida se guarda localmente. Usa una imagen ligera para evitar llenar el almacenamiento.</p>
+    </div>
+  </section>
+
+  <section id="hiddenScreen" class="sheet hidden">
+    <div class="sheet-card">
+      <header class="sheet-title"><div><small>PRIVACIDAD DEL LAUNCHER</small><h2>Aplicaciones ocultas</h2></div><button class="round-btn close-sheet">×</button></header>
+      <input id="hiddenSearch" class="search-field" placeholder="Buscar aplicación...">
+      <div id="hiddenList" class="management-list"></div>
+    </div>
+  </section>
+
+  <section id="profilesScreen" class="sheet hidden">
+    <div class="sheet-card">
+      <header class="sheet-title"><div><small>ESPACIOS</small><h2>Perfiles</h2></div><button class="round-btn close-sheet">×</button></header>
+      <div id="profileList" class="profile-list"></div>
+    </div>
+  </section>
+
+  <section id="folderScreen" class="folder-overlay hidden">
+    <div class="folder-card">
+      <header class="folder-header"><input id="folderName" maxlength="24" aria-label="Nombre de carpeta"><select id="folderSelect" aria-label="Seleccionar carpeta"></select><button id="saveFolderName">Guardar</button><button id="deleteFolder" class="danger">Eliminar</button><button class="round-btn close-sheet">×</button></header>
+      <div id="folderApps" class="app-grid folder-app-grid"></div>
+      <p class="hint-text">Mantén pulsada una aplicación para quitarla de esta carpeta.</p>
+      <button id="addToFolder" class="setting-item">Añadir aplicación seleccionada <span>＋</span></button>
+    </div>
+  </section>
+
+  <div id="contextMenu" class="context-menu hidden"></div>
+  <div id="toast" class="toast"></div>
+</main>
+<script type="module" src="js/app.bundle.js"></script>
+</body>
+</html>
