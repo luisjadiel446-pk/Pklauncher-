@@ -3,33 +3,38 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#10131c">
-    <title>PKLauncher</title>
+    <meta name="theme-color" content="#080A0F">
+    <title>PKLauncher 1.0 — Nova</title>
     <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
     <main id="launcher">
+
         <header class="top">
-            <div id="fecha">Cargando fecha...</div>
-            <div id="hora">--:--</div>
+            <div class="clock-block">
+                <div id="hora">--:--</div>
+                <div id="fecha">Cargando fecha...</div>
+            </div>
+
+            <div class="nova-mark">
+                <span class="nova-mark-core"></span>
+            </div>
         </header>
 
         <section class="escritorio">
+
             <div class="mensaje">
-                PKLauncher
+                <span class="eyebrow">PK LAUNCHER</span>
+                <h1>Nova</h1>
                 <p>Tu espacio, tus aplicaciones.</p>
             </div>
 
             <div id="aplicaciones">
                 <p>Iniciando PKLauncher...</p>
             </div>
+
         </section>
 
-        <footer class="dock">
-            <div class="dock-item">Inicio</div>
-            <div class="dock-item">Buscar</div>
-            <div class="dock-item">Ajustes</div>
-        </footer>
     </main>
 
     <script type="module" src="js/app.bundle.js"></script>
