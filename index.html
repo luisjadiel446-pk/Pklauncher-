@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#080A0F">
+  <title>PKLauncher 1.0 — Nova</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main id="launcher">
+    <header class="top">
+      <div class="clock-block">
+        <div id="hora">--:--</div>
+        <div id="fecha">Cargando fecha...</div>
+      </div>
+      <button class="round-button" id="quickButton" aria-label="Abrir panel">☷</button>
+    </header>
+
+    <section class="home-screen" id="homeScreen">
+      <div class="greeting">
+        <span class="eyebrow">PK LAUNCHER</span>
+        <h1>Nova</h1>
+        <p>Tu espacio, tus aplicaciones.</p>
+      </div>
+
+      <section class="section-block">
+        <div class="section-heading"><h2>Favoritos</h2><button id="manageFavorites" class="text-button">Editar</button></div>
+        <div id="favorites" class="app-grid favorites-grid">
+          <p class="empty-state">Mantén pulsada una aplicación para añadirla aquí.</p>
+        </div>
+      </section>
+
+      <section class="section-block folder-section">
+        <div class="section-heading"><h2>Carpetas</h2><button id="newFolder" class="text-button">＋ Nueva</button></div>
+        <div id="folders" class="folder-grid"></div>
+      </section>
+
+      <div class="home-bottom">
+        <div id="dock" class="dock"></div>
+        <button id="openDrawer" class="drawer-button"><span class="drawer-dots">⠿</span> Todas las aplicaciones</button>
+      </div>
+    </section>
+
+    <section id="drawerScreen" class="drawer-screen hidden">
+      <div class="drawer-header">
+        <button id="closeDrawer" class="round-button" aria-label="Volver">‹</button>
+        <div><span class="eyebrow">BIBLIOTECA</span><h2>Aplicaciones</h2></div>
+        <button id="reloadApps" class="round-button" aria-label="Actualizar">↻</button>
+      </div>
+      <label class="search-box"><span>⌕</span><input id="appSearch" type="search" placeholder="Buscar aplicaciones..." autocomplete="off"></label>
+      <div id="appCount" class="app-count"></div>
+      <div id="appList" class="app-grid drawer-grid"><p class="empty-state">Cargando aplicaciones...</p></div>
+    </section>
+
+    <section id="settingsScreen" class="overlay-screen hidden">
+      <div class="panel">
+        <div class="panel-heading"><div><span class="eyebrow">PK NOVA</span><h2>Personalización</h2></div><button class="round-button close-overlay">×</button></div>
+        <label class="setting-row">Color de acento <input type="color" id="accentPicker" value="#087CFF"></label>
+        <label class="setting-row">Tamaño de iconos
+          <select id="iconSize"><option value="44">Pequeño</option><option value="52" selected>Normal</option><option value="60">Grande</option></select>
+        </label>
+        <label class="setting-row">Perfil
+          <select id="profileSelect"><option value="Personal">Personal</option><option value="Trabajo">Trabajo</option><option value="Juego">Juego</option></select>
+        </label>
+        <div class="setting-actions">
+          <button id="exportBackup" class="action-button">Exportar copia</button>
+          <button id="importBackup" class="action-button secondary">Importar copia</button>
+          <input id="backupFile" type="file" accept="application/json,.json" hidden>
+        </div>
+        <p class="small-note">Los ajustes y favoritos se guardan en este dispositivo.</p>
+      </div>
+    </section>
+
+    <section id="quickPanel" class="overlay-screen hidden">
+      <div class="panel">
+        <div class="panel-heading"><div><span class="eyebrow">ACCESOS</span><h2>Panel Nova</h2></div><button class="round-button close-overlay">×</button></div>
+        <button class="setting-row quick-row" id="quickSearch">⌕ <span>Buscar aplicaciones</span></button>
+        <button class="setting-row quick-row" id="quickSettings">⚙ <span>Personalización</span></button>
+        <button class="setting-row quick-row" id="quickProfile">◉ <span>Cambiar perfil</span></button>
+        <p class="small-note">Este panel contiene accesos internos del launcher; no cambia los ajustes del sistema Android.</p>
+      </div>
+    </section>
+
+    <div id="contextMenu" class="context-menu hidden"></div>
+    <div id="toast" class="toast" role="status"></div>
+  </main>
+  <script type="module" src="js/app.bundle.js"></script>
+</body>
+</html>
