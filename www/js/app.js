@@ -418,9 +418,6 @@ $('appSearch').oninput = renderDrawer;
 document.querySelectorAll('.filter-tab').forEach(tab => tab.onclick = () => {
   drawerFilter = tab.dataset.filter; updateFilterTabs(); renderDrawer();
 });
-function updateFilterTabs() {
-  document.querySelectorAll('.filter-tab').forEach(tab => tab.classList.toggle('active', tab.dataset.filter === drawerFilter));
-}
 $('settingsButton').onclick = () => $('settingsScreen').classList.remove('hidden');
 $('appearanceButton').onclick = () => { $('settingsScreen').classList.add('hidden'); $('appearanceScreen').classList.remove('hidden'); };
 $('hiddenButton').onclick = () => { $('settingsScreen').classList.add('hidden'); $('hiddenScreen').classList.remove('hidden'); renderHiddenList(); };
