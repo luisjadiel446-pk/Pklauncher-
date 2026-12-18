@@ -16,14 +16,29 @@ const MAX_DOCK = 5;
 const MAX_RECENT = 15;
 const MAX_FOLDERS = 24;
 const MAX_FOLDER_NAME = 24;
-const WALLPAPERS = ['nova', 'midnight', 'aurora', 'sunset', 'forest', 'amoled'];
+const THEMES = [
+  { id: 'nova', name: 'Nova', desc: 'El estilo original: limpio y azul', accent: '#087CFF', wallpaper: 'nova' },
+  { id: 'code', name: 'Code', desc: 'Terminal de programador: monoespaciado y comentarios //', accent: '#3FB950', wallpaper: 'terminal' },
+  { id: 'glass', name: 'Cristal', desc: 'Vidrio translúcido con desenfoque', accent: '#7AA2FF', wallpaper: 'mesh' },
+  { id: 'neon', name: 'Neón', desc: 'Synthwave con brillos de neón', accent: '#FF2BD6', wallpaper: 'synthwave' },
+  { id: 'retro', name: 'Retro', desc: 'Monitor CRT ámbar con líneas de barrido', accent: '#FFB000', wallpaper: 'crt' },
+  { id: 'sakura', name: 'Sakura', desc: 'Suave, redondeado y rosado', accent: '#FF8FB8', wallpaper: 'sakura' }
+];
+const WALLPAPER_LIST = [
+  ['nova', 'Nova'], ['midnight', 'Medianoche'], ['aurora', 'Aurora'], ['sunset', 'Atardecer'], ['forest', 'Bosque'],
+  ['amoled', 'AMOLED'], ['ocean', 'Océano'], ['lava', 'Lava'], ['nebula', 'Nebulosa'], ['mesh', 'Cristal'],
+  ['terminal', 'Terminal'], ['circuit', 'Circuito'], ['carbon', 'Carbono'], ['matrix', 'Matrix', true], ['stars', 'Estrellas', true],
+  ['synthwave', 'Synthwave'], ['sakura', 'Sakura'], ['crt', 'CRT'], ['mono', 'Mono'], ['dunes', 'Dunas']
+];
+const WALLPAPERS = WALLPAPER_LIST.map(item => item[0]);
+const ANIMATED = new Set(WALLPAPER_LIST.filter(item => item[2]).map(item => item[0]));
 const SHAPES = { rounded: '24%', circle: '50%', original: '0' };
 const ACCENTS = [
   ['Azul', '#087CFF'], ['Cian', '#00B8D9'], ['Verde', '#2ECC71'],
   ['Ámbar', '#FFB020'], ['Rosa', '#FF4D8D'], ['Violeta', '#8B5CF6']
 ];
 const HEX = /^#[0-9a-f]{6}$/i;
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 const SORTS = ['az', 'recent', 'top'];
 const CLOCK_SIZES = ['large', 'medium', 'small'];
 const SWIPES = ['notifications', 'search', 'none'];
@@ -162,6 +177,11 @@ function sanitize(raw) {
   s.showBattery = r.showBattery !== false;
   s.showNote = r.showNote === true;
   s.haptics = r.haptics !== false;
+  s.theme = THEMES.some(t => t.id === r.theme) ? r.theme : 'nova';
+  s.wpCycle = r.wpCycle === true;
+  s.wpDay = typeof r.wpDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.wpDay) ? r.wpDay : '';
+  s.distractions = uniqueStrings(r.distractions).slice(0, 100);
+  s.focusUntil = Number(r.focusUntil) > 0 ? Math.floor(Number(r.focusUntil)) : 0;
   return s;
 }
 
@@ -213,7 +233,12 @@ let lastLoad = 0;
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('es');
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const findApp = packageName => appMap.get(packageName);
-const hiddenSet = () => new Set(state.hidden);
+const focusActive = () => state.focusUntil > Date.now();
+const hiddenSet = () => {
+  const set = new Set(state.hidden);
+  if (focusActive()) state.distractions.forEach(pkg => set.add(pkg));
+  return set;
+};
 const visibleApps = () => { const hidden = hiddenSet(); return apps.filter(app => !hidden.has(app.packageName)); };
 const resolveApps = (packages, hidden = hiddenSet()) =>
   packages.map(findApp).filter(app => app && !hidden.has(app.packageName));
@@ -346,6 +371,8 @@ function scheduleClock() {
   clearTimeout(clockTimer);
   updateClock();
   updateBattery();
+  if (state.focusUntil && !focusActive()) endFocus(false);
+  updateFocusChip();
   clockTimer = setTimeout(scheduleClock, 60000 - (Date.now() % 60000) + 50);
 }
 
@@ -461,6 +488,14 @@ function openAppMenu(app, anchor, { folderIndex = -1 } = {}) {
   });
   items.push({ label: 'Añadir a carpeta…', action: () => openFolderChooser(app, anchor) });
   items.push({ label: 'Renombrar…', action: () => renameApp(app) });
+  items.push({
+    label: state.distractions.includes(pkg) ? 'Quitar de distracciones' : 'Marcar como distracción',
+    action: () => {
+      state.distractions = state.distractions.includes(pkg) ? state.distractions.filter(p => p !== pkg) : [...state.distractions, pkg];
+      saveState(); renderAll();
+      showToast(state.distractions.includes(pkg) ? 'Se ocultará durante el enfoque' : 'Ya no es una distracción');
+    }
+  });
   items.push({ label: 'Información de la app', action: () => native('openAppInfo', { packageName: pkg }) });
   if (!app.isSystem) items.push({ label: 'Desinstalar', action: () => native('uninstallApp', { packageName: pkg }), danger: true });
   items.push({ label: 'Ocultar aplicación', action: () => hideApplication(pkg), danger: true });
@@ -917,8 +952,16 @@ function renderDrawer() {
     rail.classList.add('hidden');
     return;
   }
-  const { list, query } = drawerList();
   const raw = $('appSearch').value.trim();
+  if (/^[:>]/.test(raw)) {
+    const rows = commandRows(raw);
+    $('appCount').textContent = 'Paleta de comandos';
+    rail.classList.add('hidden');
+    if (!rows.length) host.append(emptyState('Comando no encontrado. Escribe «:help» para ver la lista.'));
+    rows.forEach(row => host.append(searchRow(row.icon, row.title, row.sub, row.run)));
+    return;
+  }
+  const { list, query } = drawerList();
   $('appCount').textContent = plural(list.length, 'aplicación', 'aplicaciones');
   const frag = document.createDocumentFragment();
   const result = query ? evalMath(raw) : null;
@@ -997,7 +1040,8 @@ function renderPicker() {
   if (!list.length) { host.append(emptyState('No hay aplicaciones.')); return; }
   const frag = document.createDocumentFragment();
   list.forEach(app => {
-    const row = document.createElement('label');    row.className = 'management-row';
+    const row = document.createElement('label');
+    row.className = 'management-row';
     const img = new Image();
     img.alt = ''; img.decoding = 'async'; img.src = app.icon;
     const name = document.createElement('span');
@@ -1158,6 +1202,9 @@ function updateSettingsSummaries() {
   $('hiddenSummary').textContent = state.hidden.length
     ? plural(state.hidden.length, 'aplicación oculta', 'aplicaciones ocultas') : 'Ocultar o restaurar aplicaciones';
   $('pinSummary').textContent = state.pinHash ? 'Activado · protege las aplicaciones ocultas' : 'Desactivado · protege las aplicaciones ocultas';
+  $('focusSummary').textContent = focusActive()
+    ? `Activo · quedan ${Math.ceil((state.focusUntil - Date.now()) / 60000)} min`
+    : state.distractions.length ? `${plural(state.distractions.length, 'app distractora', 'apps distractoras')}` : 'Oculta distracciones durante un tiempo';
   $('aboutText').textContent = `PKLauncher Nova v${APP_VERSION} · ${plural(apps.length, 'app', 'apps')}`;
 }
 async function refreshLauncherStatus() {
@@ -1180,15 +1227,19 @@ function applyAppearance() {
   body.classList.toggle('hide-labels', !state.labels);
   body.classList.remove('clock-medium', 'clock-small');
   if (state.clockSize !== 'large') body.classList.add(`clock-${state.clockSize}`);
-  WALLPAPERS.forEach(name => body.classList.remove(`wallpaper-${name}`));
-  body.classList.remove('wallpaper-custom');
+  THEMES.forEach(t => body.classList.remove(`theme-${t.id}`));
+  body.classList.add(`theme-${state.theme}`);
+  [...body.classList].filter(name => name.startsWith('wp-')).forEach(name => body.classList.remove(name));
   if (customWallpaper) {
-    body.classList.add('wallpaper-custom');
+    body.classList.add('wp-custom');
     body.style.setProperty('--custom-wallpaper', `url("${customWallpaper}")`);
   } else {
     body.style.removeProperty('--custom-wallpaper');
-    if (state.wallpaper !== 'nova') body.classList.add(`wallpaper-${state.wallpaper}`);
+    body.classList.add(`wp-${state.wallpaper}`);
   }
+  syncStyleGrids();
+  const fxMode = !customWallpaper && ANIMATED.has(state.wallpaper) ? state.wallpaper : '';
+  if (fxMode) startFx(fxMode); else stopFx();
   $('accentInput').value = state.accent;
   $('iconSize').value = String(state.iconSize);
   $('iconShape').value = state.iconShape;
@@ -1203,12 +1254,261 @@ function applyAppearance() {
   $('hapticsToggle').checked = state.haptics;
   $('swipeDown').value = state.swipeDown;
   $('engine').value = state.engine;
-  $('wallpaper').value = state.wallpaper;
+  $('wpCycleToggle').checked = state.wpCycle;
   $('dimRange').value = String(state.dim);
   $$('.swatch').forEach(s => s.classList.toggle('selected', s.dataset.color.toLowerCase() === state.accent.toLowerCase()));
   renderNote();
   updateClock();
   updateBattery();
+}
+
+/* ── Estilos y fondos ── */
+function buildStyleGrids() {
+  const themes = $('themeGrid');
+  THEMES.forEach(theme => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `theme-card tc-${theme.id}`;
+    card.dataset.theme = theme.id;
+    card.style.setProperty('--tc', theme.accent);
+    const preview = document.createElement('span');
+    preview.className = `tc-preview wp-${theme.wallpaper}`;
+    for (let i = 0; i < 3; i++) preview.append(Object.assign(document.createElement('span'), { className: 'tc-dot' }));
+    const name = document.createElement('b');
+    name.textContent = theme.name;
+    const desc = document.createElement('small');
+    desc.textContent = theme.desc;
+    card.append(preview, name, desc);
+    card.addEventListener('click', () => { setTheme(theme.id); showToast(`Estilo ${theme.name}`); });
+    themes.append(card);
+  });
+  const grid = $('wpGrid');
+  WALLPAPER_LIST.forEach(([id, name, animated]) => {
+    const thumb = document.createElement('button');
+    thumb.type = 'button';
+    thumb.className = `wp-thumb wp-${id}${animated ? ' anim' : ''}`;
+    thumb.dataset.wp = id;
+    thumb.setAttribute('aria-label', `Fondo ${name}`);
+    const label = document.createElement('span');
+    label.textContent = name;
+    thumb.append(label);
+    thumb.addEventListener('click', () => setWallpaper(id));
+    grid.append(thumb);
+  });
+}
+function syncStyleGrids() {
+  $$('.theme-card').forEach(card => card.classList.toggle('selected', card.dataset.theme === state.theme));
+  $$('.wp-thumb[data-wp]').forEach(thumb => thumb.classList.toggle('selected', !customWallpaper && thumb.dataset.wp === state.wallpaper));
+  $$('.wp-thumb.custom').forEach(tile => tile.remove());
+  if (customWallpaper) {
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'wp-thumb custom selected';
+    tile.style.backgroundImage = `url("${customWallpaper}")`;
+    tile.setAttribute('aria-label', 'Tu imagen');
+    tile.append(Object.assign(document.createElement('span'), { textContent: 'Tu imagen' }));
+    $('wpGrid').append(tile);
+  }
+}
+function setTheme(id) {
+  const theme = THEMES.find(t => t.id === id);
+  if (!theme) return false;
+  state.theme = theme.id;
+  state.accent = theme.accent;
+  if (!customWallpaper) state.wallpaper = theme.wallpaper;
+  saveState(); applyAppearance();
+  return true;
+}
+function setWallpaper(id) {
+  if (!WALLPAPERS.includes(id)) return false;
+  customWallpaper = '';
+  persistWallpaper();
+  state.wallpaper = id;
+  saveState(); applyAppearance();
+  return true;
+}
+/** Con «cambiar cada día» activo, rota entre los fondos predeterminados. */
+function dailyWallpaper() {
+  if (!state.wpCycle || customWallpaper) return;
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  if (state.wpDay === today) return;
+  state.wpDay = today;
+  state.wallpaper = WALLPAPERS[(WALLPAPERS.indexOf(state.wallpaper) + 1) % WALLPAPERS.length];
+  saveState();
+}
+
+/* Fondos animados (lluvia de código y estrellas) */
+const fx = { mode: '', raf: 0, last: 0 };
+function stopFx() {
+  if (fx.raf) cancelAnimationFrame(fx.raf);
+  fx.raf = 0; fx.mode = '';
+  $('fxCanvas').classList.add('hidden');
+}
+function startFx(mode) {
+  if (fx.mode === mode && fx.raf) return;
+  stopFx();
+  const canvas = $('fxCanvas');
+  const ctx = canvas.getContext?.('2d');
+  if (!ctx) return;
+  fx.mode = mode;
+  canvas.classList.remove('hidden');
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const size = 15;
+  const glyphs = '01{}<>/=;$#()[]+-*ｱｲｳｴｵｶｷｸ'.split('');
+  let columns = [];
+  let stars = [];
+  const setup = () => {
+    canvas.width = Math.max(1, innerWidth);
+    canvas.height = Math.max(1, innerHeight);
+    columns = Array.from({ length: Math.ceil(canvas.width / size) }, () => Math.floor(Math.random() * -40));
+    stars = Array.from({ length: 90 }, () => ({
+      x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+      r: Math.random() * 1.4 + .3, a: Math.random(), d: (Math.random() * .02 + .005) * (Math.random() < .5 ? -1 : 1)
+    }));
+    ctx.fillStyle = '#010A04';
+    if (mode === 'matrix') ctx.fillRect(0, 0, canvas.width, canvas.height);
+  };
+  const frame = () => {
+    if (mode === 'matrix') {
+      ctx.fillStyle = 'rgba(1,10,4,.16)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = `${size}px monospace`;
+      columns.forEach((row, i) => {
+        const x = i * size, y = row * size;
+        ctx.fillStyle = '#1FE05F';
+        ctx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], x, y - size);
+        ctx.fillStyle = '#D6FFE0';
+        ctx.fillText(glyphs[Math.floor(Math.random() * glyphs.length)], x, y);
+        columns[i] = y > canvas.height && Math.random() > .975 ? 0 : row + 1;
+      });
+    } else {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      stars.forEach(star => {
+        star.a += star.d;
+        if (star.a < .12 || star.a > 1) star.d *= -1;
+        ctx.fillStyle = `rgba(255,255,255,${Math.min(1, Math.max(.1, star.a))})`;
+        ctx.beginPath(); ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2); ctx.fill();
+      });
+    }
+  };
+  const loop = time => {
+    if (time - fx.last > (mode === 'matrix' ? 70 : 45)) { fx.last = time; frame(); }
+    fx.raf = requestAnimationFrame(loop);
+  };
+  setup();
+  if (still) { for (let i = 0; i < 40; i++) frame(); fx.raf = 0; fx.mode = mode; return; }
+  fx.raf = requestAnimationFrame(loop);
+}
+window.addEventListener('resize', () => { const mode = fx.mode; if (mode) { stopFx(); startFx(mode); } });
+
+/* ── Modo enfoque ── */
+let focusTimer = null;
+function scheduleFocus() {
+  clearTimeout(focusTimer);
+  if (focusActive()) focusTimer = setTimeout(() => endFocus(false), Math.min(state.focusUntil - Date.now(), 2 ** 31 - 1));
+}
+function updateFocusChip() {
+  const chip = $('focusChip');
+  if (!focusActive()) { chip.classList.add('hidden'); return; }
+  chip.textContent = `◎ ${Math.ceil((state.focusUntil - Date.now()) / 60000)} min`;
+  chip.classList.remove('hidden');
+}
+function startFocus(minutes) {
+  const m = Math.round(Number(minutes));
+  if (!(m > 0 && m <= 480)) return false;
+  state.focusUntil = Date.now() + m * 60000;
+  saveState(); scheduleFocus(); renderAll(); updateFocusChip();
+  showToast(state.distractions.length ? `Enfoque activado · ${m} min` : 'Enfoque activado · marca apps como distracción para ocultarlas', 3000);
+  return true;
+}
+function endFocus(manual) {
+  state.focusUntil = 0;
+  clearTimeout(focusTimer);
+  saveState(); renderAll(); updateFocusChip();
+  showToast(manual ? 'Enfoque desactivado' : 'Enfoque terminado · ¡buen trabajo!');
+}
+function openDistractionsPicker() {
+  openPicker({
+    kicker: 'MODO ENFOQUE', title: 'Distracciones', hint: 'Estas aplicaciones se ocultan mientras el enfoque está activo.',
+    source: () => apps.filter(app => !state.hidden.includes(app.packageName)),
+    isSelected: pkg => state.distractions.includes(pkg),
+    onToggle: (app, on) => {
+      state.distractions = state.distractions.filter(p => p !== app.packageName);
+      if (on) state.distractions.push(app.packageName);
+      saveState();
+    }
+  });
+}
+function openFocusMenu(anchor) {
+  const items = [];
+  if (focusActive()) {
+    items.push({ label: 'Terminar enfoque', action: () => endFocus(true), danger: true });
+    items.push({ label: '+15 minutos', action: () => {
+      state.focusUntil += 15 * 60000; saveState(); scheduleFocus(); updateFocusChip(); updateSettingsSummaries(); showToast('+15 minutos');
+    } });
+    items.push({ separator: true });
+  } else {
+    [25, 50, 90].forEach(m => items.push({ label: `Enfocar ${m} minutos`, action: () => startFocus(m) }));
+  }
+  items.push({ label: `Elegir distracciones (${state.distractions.length})…`, action: openDistractionsPicker });
+  showMenu(items, anchor);
+}
+
+/* ── Paleta de comandos (escribe «:» en el buscador del cajón) ── */
+function appendNote(text) {
+  state.note = `${state.note ? `${state.note}\n` : ''}${text}`.slice(0, 600);
+  state.showNote = true;
+  saveState(); applyAppearance();
+  return true;
+}
+const COMMANDS = [
+  { name: 'theme', icon: '🎨', hint: 'Cambiar de estilo', options: () => THEMES.map(t => [t.id, t.name]), run: v => setTheme(v) },
+  { name: 'wall', icon: '🖼', hint: 'Cambiar de fondo', options: () => WALLPAPER_LIST.map(([id, name]) => [id, name]), run: v => setWallpaper(v) },
+  { name: 'focus', icon: '◎', hint: 'Modo enfoque (minutos u «off»)', options: () => [['25', '25 minutos'], ['50', '50 minutos'], ['90', '90 minutos'], ['off', 'Desactivar']],
+    run: v => v === 'off' ? (endFocus(true), true) : startFocus(v), numeric: true },
+  { name: 'cols', icon: '▦', hint: 'Columnas del escritorio', options: () => [['4', '4 columnas'], ['5', '5 columnas']], run: v => { change('columns', Number(v)); return true; } },
+  { name: 'dcols', icon: '▦', hint: 'Columnas del cajón', options: () => [['4', '4 columnas'], ['5', '5 columnas'], ['6', '6 columnas']], run: v => { change('drawerCols', Number(v)); return true; } },
+  { name: 'clock', icon: '🕒', hint: 'Formato de la hora', options: () => [['24', '24 horas'], ['12', '12 horas']], run: v => { change('clock24', v === '24'); return true; } },
+  { name: 'profile', icon: '👤', hint: 'Cambiar de perfil', options: () => PROFILE_NAMES.map(n => [norm(n), n]), run: v => PROFILE_NAMES.some(n => norm(n) === v) ? (setProfile(PROFILE_NAMES.find(n => norm(n) === v)), true) : false },
+  { name: 'note', icon: '📝', hint: 'Añadir a la nota rápida', free: true, run: v => appendNote(v) },
+  { name: 'settings', icon: '⚙', hint: 'Abrir ajustes', run: () => { updateSettingsSummaries(); refreshLauncherStatus(); openLayer('settingsScreen'); return 'keep'; } },
+  { name: 'refresh', icon: '↻', hint: 'Actualizar la lista de apps', run: () => { loadApps(); return true; } },
+  { name: 'help', icon: '?', hint: 'Ver todos los comandos', run: () => { $('appSearch').value = ':'; renderDrawer(); return 'keep'; } }
+];
+function runCommand(command, value) {
+  const result = command.run(value);
+  if (result === false) { showToast('Valor no válido'); return; }
+  if (result === 'keep') return;
+  showToast(`✔ :${command.name}${value ? ` ${value}` : ''}`);
+  closeLayer('drawerScreen');
+}
+function commandRows(raw) {
+  const body = raw.slice(1).trimStart();
+  const space = body.indexOf(' ');
+  const name = (space < 0 ? body : body.slice(0, space)).toLowerCase();
+  const arg = space < 0 ? '' : body.slice(space + 1).trim();
+  const rows = [];
+  if (space < 0) {
+    COMMANDS.filter(c => c.name.startsWith(name)).forEach(c => rows.push({
+      icon: c.icon, title: `:${c.name}`, sub: c.hint,
+      run: () => (c.options || c.free) ? (() => { $('appSearch').value = `:${c.name} `; renderDrawer(); $('appSearch').focus(); })() : runCommand(c)
+    }));
+    return rows;
+  }
+  const command = COMMANDS.find(c => c.name === name);
+  if (!command) return rows;
+  if (command.free) {
+    if (arg) rows.push({ icon: command.icon, title: `:${name} ${arg}`, sub: command.hint, run: () => runCommand(command, arg) });
+    return rows;
+  }
+  const query = norm(arg);
+  (command.options?.() || []).filter(([id, label]) => !query || norm(id).includes(query) || norm(label).includes(query))
+    .forEach(([id, label]) => rows.push({ icon: command.icon, title: `:${name} ${id}`, sub: label, run: () => runCommand(command, id) }));
+  if (command.numeric && /^\d+$/.test(arg) && !rows.some(r => r.title === `:${name} ${arg}`)) {
+    rows.push({ icon: command.icon, title: `:${name} ${arg}`, sub: `${arg} minutos`, run: () => runCommand(command, arg) });
+  }
+  return rows;
 }
 
 /* ── Nota rápida y batería ── */
@@ -1395,6 +1695,8 @@ $('appSearch').addEventListener('keydown', event => {
   if (event.key !== 'Enter') return;
   event.preventDefault();
   clearTimeout(searchTimer);
+  const raw = $('appSearch').value.trim();
+  if (/^[:>]/.test(raw)) { commandRows(raw)[0]?.run(); return; }
   const first = drawerList().list[0];
   if (first) launchApp(first);
 });
@@ -1462,15 +1764,19 @@ $('noteInput').addEventListener('input', () => {
 $('clearNote').addEventListener('click', () => { state.note = ''; $('noteInput').value = ''; autosizeNote(); saveState(); });
 $('labelsToggle').addEventListener('change', event => change('labels', event.target.checked));
 $('clock24Toggle').addEventListener('change', event => change('clock24', event.target.checked));
-$('wallpaper').addEventListener('change', event => {
-  customWallpaper = ''; persistWallpaper(); change('wallpaper', event.target.value);
+$('wpCycleToggle').addEventListener('change', event => {
+  state.wpCycle = event.target.checked; state.wpDay = '';
+  dailyWallpaper(); saveState(); applyAppearance();
+  if (state.wpCycle) showToast('El fondo cambiará cada día');
 });
+$('focusButton').addEventListener('click', event => openFocusMenu(event.currentTarget));
+$('focusChip').addEventListener('click', event => openFocusMenu(event.currentTarget));
 $('dimRange').addEventListener('input', event => { state.dim = Number(event.target.value); applyAppearance(); });
 $('dimRange').addEventListener('change', saveState);
 $('galleryButton').addEventListener('click', () => $('galleryInput').click());
 $('galleryInput').addEventListener('change', event => { selectGalleryImage(event.target.files[0]); event.target.value = ''; });
 $('resetWallpaper').addEventListener('click', () => {
-  customWallpaper = ''; persistWallpaper(); change('wallpaper', 'nova'); showToast('Fondo restablecido');
+  setTheme('nova'); setWallpaper('nova'); showToast('Estilo y fondo restablecidos');
 });
 
 $('backupExport').addEventListener('click', exportBackup);
@@ -1545,7 +1851,12 @@ try {
 
 /* ── Inicio ── */
 buildSwatches();
+buildStyleGrids();
+if (state.focusUntil && !focusActive()) state.focusUntil = 0;
+dailyWallpaper();
+scheduleFocus();
 applyAppearance();
+updateFocusChip();
 scheduleClock();
 renderAll();
 loadApps();

@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+<canvas id="fxCanvas" class="hidden" aria-hidden="true"></canvas>
 <main id="launcher">
   <header class="status-row">
     <div>
@@ -21,7 +22,10 @@
   <section id="homeScreen" class="home-screen" aria-label="Escritorio">
     <div class="welcome">
       <span id="greeting">Bienvenido</span>
-      <button id="profileChip" class="chip" type="button" aria-label="Cambiar de perfil">Personal</button>
+      <div class="welcome-actions">
+        <button id="focusChip" class="focus-chip hidden" type="button" aria-label="Modo enfoque activo">Enfoque</button>
+        <button id="profileChip" class="chip" type="button" aria-label="Cambiar de perfil">Personal</button>
+      </div>
     </div>
 
     <section id="noteCard" class="home-section note-card hidden" aria-labelledby="noteTitle">
@@ -60,7 +64,7 @@
       <div><h1>Aplicaciones</h1><small id="appCount">0 aplicaciones</small></div>
       <button id="refreshApps" class="round-btn" type="button" aria-label="Actualizar lista">↻</button>
     </header>
-    <input id="appSearch" class="search-field" type="search" placeholder="Buscar aplicaciones…" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Buscar aplicaciones">
+    <input id="appSearch" class="search-field" type="search" placeholder="Buscar apps o escribe «:» para comandos" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go" aria-label="Buscar aplicaciones">
     <nav class="filter-tabs" aria-label="Filtros">
       <button class="filter-tab active" type="button" data-filter="all">Todas</button>
       <button class="filter-tab" type="button" data-filter="favorites">Favoritas</button>
@@ -86,6 +90,7 @@
       <button class="setting-item" id="appearanceButton" type="button"><span class="si-text"><b>Apariencia</b><small>Colores, iconos, reloj y fondos</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="dockButton" type="button"><span class="si-text"><b>Dock</b><small id="dockSummary">Hasta 5 aplicaciones</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="hiddenButton" type="button"><span class="si-text"><b>Aplicaciones ocultas</b><small id="hiddenSummary">Ocultar o restaurar aplicaciones</small></span><span class="chev">›</span></button>
+      <button class="setting-item" id="focusButton" type="button"><span class="si-text"><b>Modo enfoque</b><small id="focusSummary">Oculta distracciones durante un tiempo</small></span><span class="chev">◎</span></button>
       <button class="setting-item" id="launcherButton" type="button"><span class="si-text"><b>Launcher predeterminado</b><small id="launcherSummary">Comprobando…</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="pinButton" type="button"><span class="si-text"><b>Bloqueo con PIN</b><small id="pinSummary">Protege las aplicaciones ocultas</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="profilesButton" type="button"><span class="si-text"><b>Perfiles</b><small>Escritorios independientes</small></span><span class="chev">›</span></button>
@@ -106,6 +111,13 @@
         <div><small>PERSONALIZACIÓN</small><h2>Apariencia</h2></div>
         <button class="round-btn close-sheet" type="button" aria-label="Cerrar">×</button>
       </header>
+      <div class="section-label">Estilo</div>
+      <div id="themeGrid" class="theme-grid"></div>
+      <div class="section-label">Fondos</div>
+      <div id="wpGrid" class="wp-grid"></div>
+      <label class="setting-control"><span>Cambiar de fondo cada día</span><input id="wpCycleToggle" class="switch" type="checkbox"></label>
+      <label class="setting-control"><span>Oscurecer imagen</span><input id="dimRange" class="range" type="range" min="0" max="70" step="5"></label>
+      <div class="section-label">Detalles</div>
       <div class="setting-control"><span>Color de acento</span><span class="swatches" id="swatches"><input id="accentInput" type="color" aria-label="Color personalizado"></span></div>
       <label class="setting-control"><span>Tamaño de iconos</span>
         <select id="iconSize"><option value="44">Pequeño</option><option value="52">Normal</option><option value="60">Grande</option><option value="68">Extra grande</option></select></label>
@@ -128,12 +140,6 @@
         <select id="swipeDown"><option value="notifications">Abrir notificaciones</option><option value="search">Buscar apps</option><option value="none">Nada</option></select></label>
       <label class="setting-control"><span>Buscador web</span>
         <select id="engine"><option value="google">Google</option><option value="duckduckgo">DuckDuckGo</option><option value="bing">Bing</option></select></label>
-      <label class="setting-control"><span>Fondo</span>
-        <select id="wallpaper">
-          <option value="nova">Nova</option><option value="midnight">Medianoche</option><option value="aurora">Aurora</option>
-          <option value="sunset">Atardecer</option><option value="forest">Bosque</option><option value="amoled">AMOLED</option>
-        </select></label>
-      <label class="setting-control"><span>Oscurecer imagen</span><input id="dimRange" class="range" type="range" min="0" max="70" step="5"></label>
       <button id="galleryButton" class="setting-item" type="button"><span class="si-text"><b>Elegir imagen de galería</b><small>Se optimiza automáticamente</small></span><span class="chev">＋</span></button>
       <input id="galleryInput" type="file" accept="image/*" hidden>
       <button id="resetWallpaper" class="setting-item" type="button"><span class="si-text"><b>Restablecer fondo</b></span></button>

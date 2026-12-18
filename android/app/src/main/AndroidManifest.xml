@@ -24,6 +24,8 @@
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
+            android:stateNotNeeded="true"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density">
 
@@ -55,5 +57,11 @@
     </application>
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Desinstalar aplicaciones desde el menú del launcher -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <!-- Deslizar hacia abajo en el escritorio para abrir las notificaciones -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Respuesta háptica en pulsaciones largas -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
 </manifest>

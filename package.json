@@ -1,10 +1,12 @@
 {
   "name": "pklauncher",
-  "version": "1.0.0",
-  "description": "",
+  "version": "2.1.0",
+  "description": "PKLauncher Nova — launcher personalizado para Android (Capacitor)",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "npx --yes esbuild@0.25.12 www/js/app.js --bundle --minify --platform=browser --format=esm --outfile=www/js/app.bundle.js",
+    "sync": "npm run build && npx cap sync android"
   },
   "keywords": [],
   "type": "commonjs",
