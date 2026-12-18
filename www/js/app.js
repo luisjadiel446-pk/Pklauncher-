@@ -23,6 +23,17 @@ const ACCENTS = [
   ['Ámbar', '#FFB020'], ['Rosa', '#FF4D8D'], ['Violeta', '#8B5CF6']
 ];
 const HEX = /^#[0-9a-f]{6}$/i;
+const APP_VERSION = '2.0.0';
+const SORTS = ['az', 'recent', 'top'];
+const CLOCK_SIZES = ['large', 'medium', 'small'];
+const SWIPES = ['notifications', 'search', 'none'];
+const ENGINES = {
+  google: 'https://www.google.com/search?q=',
+  duckduckgo: 'https://duckduckgo.com/?q=',
+  bing: 'https://www.bing.com/search?q='
+};
+const NEW_APP_DAYS = 14;
+const MAX_PIN_FAILS = 5;
 const SEED_DOCK = [
   ['com.google.android.dialer', 'com.samsung.android.dialer', 'com.android.dialer'],
   ['com.google.android.apps.messaging', 'com.samsung.android.messaging', 'com.android.mms'],
@@ -38,16 +49,49 @@ const demoPlugin = {
       'Mapas', 'Música', 'Notas', 'Correo', 'Calendario', 'Archivos', 'Vídeo', 'Tienda', 'WhatsApp', 'Fotos',
       'Álbum', 'Ñandú', 'Zona', 'Banco', 'Juegos', 'Radio', 'Clima', 'Voz', 'Wallet', 'Yoga'];
     const colors = ['#087CFF', '#2ECC71', '#FFB020', '#FF4D8D', '#8B5CF6', '#00B8D9', '#E5484D'];
+    const now = Date.now();
     return {
       apps: names.map((name, i) => {
         const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" rx="24" fill="${colors[i % colors.length]}"/><text x="48" y="62" font-size="44" font-family="Arial" text-anchor="middle" fill="#fff">${name[0]}</text></svg>`;
-        return { name, packageName: `demo.app${i}`, icon: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}` };
+        return {
+          name, packageName: `demo.app${i}`, icon: `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`,
+          installTime: now - i * 3 * 86400000, updateTime: now, isGame: name === 'Juegos' || name === 'Yoga', isSystem: i < 6
+        };
       })
     };
   },
-  async launchApp({ packageName }) { console.info('[demo] abrir', packageName); }
+  async launchApp({ packageName }) { console.info('[demo] abrir', packageName); },
+  async openAppInfo({ packageName }) { console.info('[demo] info', packageName); },
+  async uninstallApp({ packageName }) { console.info('[demo] desinstalar', packageName); },
+  async getShortcuts({ packageName }) {
+    return { shortcuts: packageName === 'demo.app2' ? [{ id: 'new-tab', label: 'Nueva pestaña' }, { id: 'incognito', label: 'Pestaña de incógnito' }] : [] };
+  },
+  async startShortcut({ packageName, id }) { console.info('[demo] atajo', packageName, id); },
+  async openUrl({ url }) { window.open(url, '_blank', 'noopener'); },
+  async openHomeSettings() { console.info('[demo] ajustes de inicio'); },
+  async isDefaultHome() { return { value: false }; },
+  async getBattery() { return { level: 76, charging: false }; },
+  async expandNotifications() { throw new Error('not implemented'); },
+  async addListener() { return { remove() {} }; }
 };
 const PKApps = Capacitor.isNativePlatform() ? registerPlugin('PKApps') : demoPlugin;
+
+/** Llama al plugin nativo; si el APK es antiguo y no tiene el método, avisa sin romper nada. */
+async function native(method, args, { quiet = false } = {}) {
+  try {
+    return await PKApps[method](args);
+  } catch (error) {
+    const message = String(error?.message || error || '');
+    if (!quiet) showToast(/not implemented|unimplemented/i.test(message) ? 'Actualiza la app para usar esta función' : (message || 'No se pudo completar la acción'));
+    return null;
+  }
+}
+
+/* Registro de errores para el diagnóstico */
+const errorLog = [];
+const logError = text => { errorLog.push(`${new Date().toISOString()} ${String(text).slice(0, 300)}`); if (errorLog.length > 10) errorLog.shift(); };
+window.addEventListener('error', event => logError(event.message));
+window.addEventListener('unhandledrejection', event => logError(event.reason?.message || event.reason));
 
 /* ── Estado ── */
 const uniqueStrings = value => Array.isArray(value)
@@ -100,6 +144,24 @@ function sanitize(raw) {
   s.wallpaper = WALLPAPERS.includes(r.wallpaper) ? r.wallpaper : 'nova';
   s.dim = clamp(r.dim, 0, 70, 25);
   s.seeded = r.seeded === true;
+  s.renames = Object.create(null);
+  if (r.renames && typeof r.renames === 'object') {
+    Object.entries(r.renames).slice(0, 300).forEach(([key, value]) => {
+      if (typeof value === 'string' && value.trim()) s.renames[key] = value.trim().slice(0, 30);
+    });
+  }
+  const pinOk = /^[0-9a-f]{64}$/.test(r.pinHash) && /^[0-9a-f]{16,64}$/.test(r.pinSalt);
+  s.pinHash = pinOk ? r.pinHash : '';
+  s.pinSalt = pinOk ? r.pinSalt : '';
+  s.note = typeof r.note === 'string' ? r.note.slice(0, 600) : '';
+  s.drawerCols = [4, 5, 6].includes(Number(r.drawerCols)) ? Number(r.drawerCols) : 4;
+  s.sort = SORTS.includes(r.sort) ? r.sort : 'az';
+  s.clockSize = CLOCK_SIZES.includes(r.clockSize) ? r.clockSize : 'large';
+  s.swipeDown = SWIPES.includes(r.swipeDown) ? r.swipeDown : 'notifications';
+  s.engine = r.engine in ENGINES ? r.engine : 'google';
+  s.showBattery = r.showBattery !== false;
+  s.showNote = r.showNote === true;
+  s.haptics = r.haptics !== false;
   return s;
 }
 
@@ -160,15 +222,26 @@ function setApps(list) {
   const seen = new Map();
   (Array.isArray(list) ? list : []).forEach(item => {
     if (!item || typeof item.packageName !== 'string' || !item.packageName || seen.has(item.packageName)) return;
-    const name = String(item.name || item.packageName);
+    const baseName = String(item.name || item.packageName);
     seen.set(item.packageName, {
       packageName: item.packageName,
-      name,
+      baseName,
+      name: baseName,
       icon: typeof item.icon === 'string' && item.icon.startsWith('data:image/') ? item.icon : '',
-      key: norm(name)
+      installTime: Number(item.installTime) || 0,
+      updateTime: Number(item.updateTime) || 0,
+      isGame: item.isGame === true,
+      isSystem: item.isSystem === true,
+      key: ''
     });
   });
-  apps = [...seen.values()].sort((a, b) => a.key.localeCompare(b.key, 'es'));
+  apps = [...seen.values()];
+  refreshNames();
+}
+/** Aplica los nombres personalizados y reordena la lista A–Z. */
+function refreshNames() {
+  apps.forEach(app => { app.name = state.renames[app.packageName] || app.baseName; app.key = norm(app.name); });
+  apps.sort((a, b) => a.key.localeCompare(b.key, 'es'));
   appMap = new Map(apps.map(app => [app.packageName, app]));
 }
 
@@ -178,14 +251,15 @@ async function loadApps({ silent = false } = {}) {
   $('refreshApps').classList.add('spinning');
   if (!silent) { appsLoaded = false; appsError = false; if (isOpen('drawerScreen')) renderDrawer(); }
   try {
-    const before = apps.map(a => a.packageName).join('|');
+    const signature = () => apps.map(a => `${a.packageName}:${a.updateTime}`).join('|');
+    const before = signature();
     const result = await PKApps.getApps();
     setApps(result?.apps);
     appsLoaded = true;
     appsError = false;
     lastLoad = Date.now();
     seedDock();
-    if (!silent || before !== apps.map(a => a.packageName).join('|')) renderAll();
+    if (!silent || before !== signature()) renderAll();
   } catch (error) {
     console.error('PKApps.getApps falló:', error);
     appsError = true;
@@ -234,7 +308,7 @@ function showToast(message, ms = 2200) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove('visible'), ms);
 }
-function haptic() { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } }
+function haptic(ms = 12) { if (state.haptics) { try { navigator.vibrate?.(ms); } catch { /* sin vibración */ } } }
 
 /** Botón de dos pasos para acciones destructivas. */
 function armConfirm(button, armedText, action) {
@@ -271,6 +345,7 @@ function updateClock() {
 function scheduleClock() {
   clearTimeout(clockTimer);
   updateClock();
+  updateBattery();
   clockTimer = setTimeout(scheduleClock, 60000 - (Date.now() % 60000) + 50);
 }
 
@@ -312,16 +387,18 @@ function onLayerClosed(id) {
   if (id === 'drawerScreen') $('appSearch').blur();
   if (id === 'folderScreen') { commitFolderName(); currentFolder = -1; renderFolders(); }
   if (id === 'pickerScreen') { picker = null; renderAll(); }
+  if (id === 'promptScreen' && promptResolve) { const resolve = promptResolve; promptResolve = null; resolve(null); }
 }
 
 /* ── Pulsación corta y larga ── */
+let dragging = false;
 function bindPress(element, { onTap, onLong }) {
   let timer = null, startX = 0, startY = 0, fired = false;
   const clear = () => { clearTimeout(timer); timer = null; };
   element.addEventListener('pointerdown', event => {
     if (event.button > 0) return;
     fired = false; startX = event.clientX; startY = event.clientY; clear();
-    timer = setTimeout(() => { timer = null; fired = true; haptic(); onLong(); }, 480);
+    timer = setTimeout(() => { timer = null; if (dragging) return; fired = true; haptic(); onLong(); }, 480);
   });
   element.addEventListener('pointermove', event => {
     if (timer && Math.hypot(event.clientX - startX, event.clientY - startY) > 10) clear();
@@ -333,21 +410,27 @@ function bindPress(element, { onTap, onLong }) {
   });
   element.addEventListener('contextmenu', event => {
     event.preventDefault();
-    if (!fired) { fired = true; clear(); haptic(); onLong(); }
+    if (!fired && !dragging) { fired = true; clear(); haptic(); onLong(); }
   });
 }
 
 /* ── Menú contextual ── */
-function closeMenu() { $('contextMenu').classList.add('hidden'); }
+let menuApp = null;
+function closeMenu() { menuApp = null; $('contextMenu').classList.add('hidden'); }
+function pointAnchor(x, y) {
+  return { getBoundingClientRect: () => ({ left: x, top: y, bottom: y, width: 0, height: 0 }) };
+}
 function showMenu(items, anchor) {
   const menu = $('contextMenu');
   menu.replaceChildren();
-  items.forEach(({ label, action, danger }) => {
+  items.forEach(({ label, action, danger, shortcut, separator }) => {
+    if (separator) { menu.append(document.createElement('hr')); return; }
     const button = document.createElement('button');
     button.type = 'button';
     button.setAttribute('role', 'menuitem');
     button.textContent = label;
     if (danger) button.classList.add('danger');
+    if (shortcut) button.classList.add('shortcut');
     button.addEventListener('click', () => { closeMenu(); action(); });
     menu.append(button);
   });
@@ -358,7 +441,7 @@ function showMenu(items, anchor) {
   let top = rect.bottom + 6;
   if (top + height > innerHeight - 10) top = Math.max(10, rect.top - height - 6);
   menu.style.left = `${left}px`;
-  menu.style.top = `${top}px`;
+  menu.style.top = `${Math.max(10, top)}px`;
 }
 
 function openAppMenu(app, anchor, { folderIndex = -1 } = {}) {
@@ -377,8 +460,121 @@ function openAppMenu(app, anchor, { folderIndex = -1 } = {}) {
     action: () => toggleProfileList('dock', pkg)
   });
   items.push({ label: 'Añadir a carpeta…', action: () => openFolderChooser(app, anchor) });
+  items.push({ label: 'Renombrar…', action: () => renameApp(app) });
+  items.push({ label: 'Información de la app', action: () => native('openAppInfo', { packageName: pkg }) });
+  if (!app.isSystem) items.push({ label: 'Desinstalar', action: () => native('uninstallApp', { packageName: pkg }), danger: true });
   items.push({ label: 'Ocultar aplicación', action: () => hideApplication(pkg), danger: true });
   showMenu(items, anchor);
+  menuApp = pkg;
+
+  // Atajos de la app (p. ej. «Nueva pestaña»): llegan después y se añaden arriba.
+  native('getShortcuts', { packageName: pkg }, { quiet: true }).then(result => {
+    const list = Array.isArray(result?.shortcuts) ? result.shortcuts : [];
+    if (!list.length || menuApp !== pkg || $('contextMenu').classList.contains('hidden')) return;
+    const shortcutItems = list.slice(0, 5).map(item => ({
+      label: String(item.label || '').slice(0, 40), shortcut: true,
+      action: async () => { if ((await native('startShortcut', { packageName: pkg, id: item.id })) !== null) resetLayers(); }
+    }));
+    showMenu([...shortcutItems, { separator: true }, ...items], anchor);
+    menuApp = pkg;
+  });
+}
+
+async function renameApp(app) {
+  const value = await askText({
+    kicker: 'RENOMBRAR', title: app.baseName, value: state.renames[app.packageName] || app.baseName,
+    hint: 'Deja el campo vacío para restaurar el nombre original.', maxLength: 30
+  });
+  if (value === null) return;
+  const name = value.trim();
+  if (!name || name === app.baseName) delete state.renames[app.packageName];
+  else state.renames[app.packageName] = name.slice(0, 30);
+  saveState(); refreshNames(); renderAll();
+  showToast('Nombre actualizado');
+}
+
+/* ── Diálogo de texto reutilizable ── */
+let promptResolve = null;
+let promptValidate = null;
+function askText({ kicker = '', title, hint = '', value = '', type = 'text', inputMode = 'text', maxLength = 40, confirmLabel = 'Guardar', validate = null }) {
+  return new Promise(resolve => {
+    if (promptResolve) { const previous = promptResolve; promptResolve = null; previous(null); }
+    promptResolve = resolve;
+    promptValidate = validate;
+    $('promptKicker').textContent = kicker;
+    $('promptTitle').textContent = title;
+    $('promptHint').textContent = hint;
+    $('promptError').textContent = '';
+    $('promptOk').textContent = confirmLabel;
+    const input = $('promptInput');
+    input.type = type;
+    input.setAttribute('inputmode', inputMode);
+    input.maxLength = maxLength;
+    input.value = value;
+    openLayer('promptScreen');
+    setTimeout(() => { input.focus(); input.select?.(); }, 90);
+  });
+}
+function submitPrompt() {
+  const value = $('promptInput').value;
+  const error = promptValidate ? promptValidate(value) : '';
+  if (error) { $('promptError').textContent = error; haptic(40); return; }
+  const resolve = promptResolve;
+  promptResolve = null;
+  closeLayer('promptScreen');
+  resolve?.(value);
+}
+
+/* ── PIN de privacidad (aplicaciones ocultas) ── */
+let pinFails = 0;
+let pinLockUntil = 0;
+const randomHex = bytes => [...crypto.getRandomValues(new Uint8Array(bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function hashPin(pin, salt) {
+  const data = new TextEncoder().encode(`${salt}:${pin}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+async function requirePin(reason) {
+  if (!state.pinHash) return true;
+  if (Date.now() < pinLockUntil) {
+    showToast(`Demasiados intentos. Espera ${Math.ceil((pinLockUntil - Date.now()) / 1000)} s`);
+    return false;
+  }
+  const pin = await askText({
+    kicker: 'PRIVACIDAD', title: 'Introduce tu PIN', hint: reason, type: 'password', inputMode: 'numeric',
+    maxLength: 8, confirmLabel: 'Desbloquear', validate: v => /^\d{4,8}$/.test(v) ? '' : 'El PIN tiene de 4 a 8 dígitos'
+  });
+  if (pin === null) return false;
+  if ((await hashPin(pin, state.pinSalt)) === state.pinHash) { pinFails = 0; return true; }
+  haptic(70);
+  if (++pinFails >= MAX_PIN_FAILS) { pinFails = 0; pinLockUntil = Date.now() + 30000; showToast('Demasiados intentos. Espera 30 s'); }
+  else showToast('PIN incorrecto');
+  return false;
+}
+async function managePin() {
+  if (!globalThis.crypto?.subtle) return showToast('Este dispositivo no admite el bloqueo con PIN');
+  const enabled = !!state.pinHash;
+  if (enabled && !(await requirePin('Confirma tu PIN actual para cambiarlo.'))) return;
+  const first = await askText({
+    kicker: 'PRIVACIDAD', title: enabled ? 'Nuevo PIN' : 'Crear PIN',
+    hint: enabled ? 'Escribe el nuevo PIN o deja el campo vacío para desactivarlo.' : 'De 4 a 8 dígitos. Protegerá las aplicaciones ocultas.',
+    type: 'password', inputMode: 'numeric', maxLength: 8, confirmLabel: 'Continuar',
+    validate: v => (enabled && v === '') || /^\d{4,8}$/.test(v) ? '' : 'Usa de 4 a 8 dígitos'
+  });
+  if (first === null) return;
+  if (first === '') {
+    state.pinHash = ''; state.pinSalt = ''; saveState(); updateSettingsSummaries();
+    return showToast('PIN desactivado');
+  }
+  const again = await askText({
+    kicker: 'PRIVACIDAD', title: 'Repite el PIN', type: 'password', inputMode: 'numeric', maxLength: 8,
+    confirmLabel: 'Guardar', validate: v => v === first ? '' : 'Los PIN no coinciden'
+  });
+  if (again === null) return;
+  state.pinSalt = randomHex(16);
+  state.pinHash = await hashPin(first, state.pinSalt);
+  saveState(); updateSettingsSummaries();
+  showToast('PIN guardado');
 }
 
 function openFolderChooser(app, anchor) {
@@ -421,6 +617,7 @@ function makeAppButton(app, { onTap, onLong, badge } = {}) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'app-item';
+  button.dataset.pkg = app.packageName;
   button.setAttribute('aria-label', app.name);
   const icon = new Image();
   icon.className = 'app-icon';
@@ -476,32 +673,86 @@ function skeletons(count) {
 /* ── Escritorio ── */
 let editing = false;
 
+function addTile(label, onClick) {
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'app-item add-tile';
+  add.innerHTML = '<span class="app-icon">＋</span><span class="app-label"></span>';
+  add.lastChild.textContent = label;
+  add.addEventListener('click', onClick);
+  return add;
+}
+function editBadge(app, key, text) {
+  return { text: '−', label: `Quitar ${app.name} ${text}`, action: () => toggleProfileList(key, app.packageName) };
+}
 function renderFavorites() {
   const host = $('favorites');
   host.replaceChildren();
+  host.classList.toggle('editing', editing);
   if (!appsLoaded && !apps.length) { host.append(appsError ? emptyState('No se pudieron cargar las aplicaciones.', { label: 'Reintentar', run: () => loadApps() }) : skeletons(4)); return; }
   const frag = document.createDocumentFragment();
   resolveApps(activeProfile().favorites).forEach(app => {
-    frag.append(makeAppButton(app, editing ? {
-      onTap: () => {},
-      badge: { text: '−', label: `Quitar ${app.name} de favoritos`, action: () => toggleProfileList('favorites', app.packageName) }
-    } : {}));
+    frag.append(makeAppButton(app, editing ? { onTap: () => {}, badge: editBadge(app, 'favorites', 'de favoritos') } : {}));
   });
-  if (editing) {
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.className = 'app-item add-tile';
-    add.innerHTML = '<span class="app-icon">＋</span><span class="app-label">Añadir</span>';
-    add.addEventListener('click', openFavoritesPicker);
-    frag.append(add);
-  }
+  if (editing) frag.append(addTile('Añadir', openFavoritesPicker));
   host.append(frag);
   if (!host.children.length) host.append(emptyState('Aún no hay favoritos. Pulsa Editar para añadir.'));
 }
 function renderDock() {
   const dock = $('dock');
   dock.replaceChildren();
-  resolveApps(activeProfile().dock).slice(0, MAX_DOCK).forEach(app => dock.append(makeAppButton(app)));
+  dock.classList.toggle('editing', editing);
+  const list = resolveApps(activeProfile().dock).slice(0, MAX_DOCK);
+  list.forEach(app => dock.append(makeAppButton(app, editing ? { onTap: () => {}, badge: editBadge(app, 'dock', 'del dock') } : {})));
+  if (editing && list.length < MAX_DOCK) dock.append(addTile('Dock', openDockPicker));
+}
+
+/** Reordena por arrastre los elementos de un contenedor (solo en modo edición). */
+const mergeOrder = (list, order) => { const set = new Set(order); return [...order, ...list.filter(pkg => !set.has(pkg))]; };
+function attachReorder(host, commit) {
+  let drag = null;
+  host.addEventListener('pointerdown', event => {
+    if (!editing || event.button > 0 || event.target.closest('.badge')) return;
+    const item = event.target.closest('.app-item[data-pkg]');
+    if (item && item.parentElement === host) drag = { item, id: event.pointerId, x: event.clientX, y: event.clientY, active: false, cool: 0 };
+  });
+  host.addEventListener('pointermove', event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    if (!drag.active) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 8) return;
+      drag.active = true;
+      dragging = true;
+      try { host.setPointerCapture(event.pointerId); } catch { /* sin captura */ }
+      drag.item.classList.add('dragging');
+      haptic();
+    }
+    event.preventDefault();
+    if (performance.now() > drag.cool) {
+      const target = document.elementsFromPoint(event.clientX, event.clientY)
+        .find(el => el !== drag.item && el.parentElement === host && el.matches('.app-item[data-pkg]'));
+      if (target) {
+        const kids = [...host.children];
+        host.insertBefore(drag.item, kids.indexOf(target) > kids.indexOf(drag.item) ? target.nextSibling : target);
+        drag.cool = performance.now() + 120;
+      }
+    }
+    drag.item.style.transform = 'none';
+    const rect = drag.item.getBoundingClientRect();
+    drag.item.style.transform = `translate(${event.clientX - (rect.left + rect.width / 2)}px,${event.clientY - (rect.top + rect.height / 2)}px) scale(1.1)`;
+  });
+  const end = event => {
+    if (!drag || event.pointerId !== drag.id) return;
+    const done = drag;
+    drag = null;
+    if (!done.active) return;
+    done.item.classList.remove('dragging');
+    done.item.style.transform = '';
+    dragging = false;
+    try { host.releasePointerCapture(event.pointerId); } catch { /* ya liberado */ }
+    commit($$('.app-item[data-pkg]', host).map(el => el.dataset.pkg));
+  };
+  host.addEventListener('pointerup', end);
+  host.addEventListener('pointercancel', end);
 }
 function renderFolders() {
   const host = $('folders');
@@ -560,6 +811,15 @@ function drawerList() {
   } else if (drawerFilter === 'top') {
     list = list.filter(app => state.usage[app.packageName])
       .sort((a, b) => state.usage[b.packageName] - state.usage[a.packageName]).slice(0, 24);
+  } else if (drawerFilter === 'games') {
+    list = list.filter(app => app.isGame);
+  } else if (drawerFilter === 'new') {
+    const limit = Date.now() - NEW_APP_DAYS * 86400000;
+    list = list.filter(app => app.installTime > limit).sort((a, b) => b.installTime - a.installTime).slice(0, 30);
+  } else if (!query && state.sort === 'recent') {
+    list = [...list].sort((a, b) => b.installTime - a.installTime);
+  } else if (!query && state.sort === 'top') {
+    list = [...list].sort((a, b) => (state.usage[b.packageName] || 0) - (state.usage[a.packageName] || 0));
   }
   if (query) {
     const rank = app => app.key.startsWith(query) ? 0 : app.key.includes(` ${query}`) ? 1 : 2;
@@ -571,6 +831,79 @@ const letterOf = app => {
   const c = app.key.charAt(0).toUpperCase();
   return c >= 'A' && c <= 'Z' ? c : '#';
 };
+
+/** Calculadora segura (sin eval): + − × ÷ ^ % y paréntesis. Devuelve {text, raw} o null. */
+function evalMath(input) {
+  const src = String(input).replace(/,/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+  if (src.length > 80 || !/^[\d.+\-*/^%()]+$/.test(src) || !/\d/.test(src) || !/[+\-*/^%]/.test(src.replace(/^[+-]/, ''))) return null;
+  let i = 0;
+  const fail = () => { throw new Error('expresión'); };
+  const parseExpr = () => {
+    let value = parseTerm();
+    while (src[i] === '+' || src[i] === '-') { const op = src[i++]; const right = parseTerm(); value = op === '+' ? value + right : value - right; }
+    return value;
+  };
+  const parseTerm = () => {
+    let value = parsePow();
+    while (src[i] === '*' || src[i] === '/' || src[i] === '%') {
+      const op = src[i++]; const right = parsePow();
+      value = op === '*' ? value * right : op === '/' ? value / right : value % right;
+    }
+    return value;
+  };
+  const parsePow = () => { const base = parseUnary(); if (src[i] === '^') { i++; return base ** parsePow(); } return base; };
+  const parseUnary = () => {
+    if (src[i] === '-') { i++; return -parseUnary(); }
+    if (src[i] === '+') { i++; return parseUnary(); }
+    return parseAtom();
+  };
+  const parseAtom = () => {
+    if (src[i] === '(') { i++; const value = parseExpr(); if (src[i] !== ')') fail(); i++; return value; }
+    const match = /^(\d+\.?\d*|\.\d+)/.exec(src.slice(i));
+    if (!match) fail();
+    i += match[0].length;
+    return parseFloat(match[0]);
+  };
+  try {
+    const result = parseExpr();
+    if (i !== src.length || !Number.isFinite(result)) return null;
+    const n = Number(result.toPrecision(12));
+    return { text: n.toLocaleString('es-DO', { maximumFractionDigits: 10 }), raw: String(n) };
+  } catch { return null; }
+}
+function searchRow(icon, title, subtitle, onTap) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'search-row';
+  const mark = document.createElement('span');
+  mark.className = 'sr-icon';
+  mark.textContent = icon;
+  const text = document.createElement('span');
+  text.className = 'sr-text';
+  const strong = document.createElement('b');
+  strong.textContent = title;
+  const small = document.createElement('small');
+  small.textContent = subtitle;
+  text.append(strong, small);
+  button.append(mark, text);
+  button.addEventListener('click', onTap);
+  return button;
+}
+async function webSearch(query) {
+  const url = ENGINES[state.engine] + encodeURIComponent(query);
+  if ((await native('openUrl', { url })) !== null) resetLayers();
+}
+async function copyText(text, okMessage = 'Copiado') {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const area = document.createElement('textarea');
+    area.value = text; area.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(area); area.select();
+    const ok = document.execCommand?.('copy'); area.remove();
+    if (!ok) return showToast('No se pudo copiar');
+  }
+  showToast(okMessage);
+}
 
 function renderDrawer() {
   const host = $('appList');
@@ -585,14 +918,12 @@ function renderDrawer() {
     return;
   }
   const { list, query } = drawerList();
+  const raw = $('appSearch').value.trim();
   $('appCount').textContent = plural(list.length, 'aplicación', 'aplicaciones');
-  if (!list.length) {
-    host.append(emptyState(query ? 'No hay resultados.' : 'No hay aplicaciones en esta sección.'));
-    rail.classList.add('hidden');
-    return;
-  }
   const frag = document.createDocumentFragment();
-  const grouped = drawerFilter === 'all' && !query;
+  const result = query ? evalMath(raw) : null;
+  if (result !== null) frag.append(searchRow('＝', result.text, 'Toca para copiar el resultado', () => copyText(result.raw, 'Resultado copiado')));
+  const grouped = drawerFilter === 'all' && !query && state.sort === 'az';
   let current = '';
   list.forEach(app => {
     if (grouped) {
@@ -608,6 +939,8 @@ function renderDrawer() {
     }
     frag.append(makeAppButton(app));
   });
+  if (!list.length && result === null) frag.append(emptyState(query ? 'No hay aplicaciones con ese nombre.' : 'No hay aplicaciones en esta sección.'));
+  if (query) frag.append(searchRow('🔎', `Buscar «${raw}» en la web`, `Con ${state.engine === 'duckduckgo' ? 'DuckDuckGo' : state.engine === 'bing' ? 'Bing' : 'Google'}`, () => webSearch(raw)));
   host.append(frag);
   const showRail = grouped && list.length >= 20 && letterHeads.size > 3;
   rail.classList.toggle('hidden', !showRail);
@@ -664,8 +997,7 @@ function renderPicker() {
   if (!list.length) { host.append(emptyState('No hay aplicaciones.')); return; }
   const frag = document.createDocumentFragment();
   list.forEach(app => {
-    const row = document.createElement('label');
-    row.className = 'management-row';
+    const row = document.createElement('label');    row.className = 'management-row';
     const img = new Image();
     img.alt = ''; img.decoding = 'async'; img.src = app.icon;
     const name = document.createElement('span');
@@ -825,6 +1157,14 @@ function updateSettingsSummaries() {
   $('dockSummary').textContent = `${activeProfile().dock.length} de ${MAX_DOCK} aplicaciones`;
   $('hiddenSummary').textContent = state.hidden.length
     ? plural(state.hidden.length, 'aplicación oculta', 'aplicaciones ocultas') : 'Ocultar o restaurar aplicaciones';
+  $('pinSummary').textContent = state.pinHash ? 'Activado · protege las aplicaciones ocultas' : 'Desactivado · protege las aplicaciones ocultas';
+  $('aboutText').textContent = `PKLauncher Nova v${APP_VERSION} · ${plural(apps.length, 'app', 'apps')}`;
+}
+async function refreshLauncherStatus() {
+  const result = await native('isDefaultHome', undefined, { quiet: true });
+  $('launcherSummary').textContent = typeof result?.value === 'boolean'
+    ? (result.value ? 'PKLauncher es tu launcher predeterminado ✓' : 'Toca para elegir PKLauncher como predeterminado')
+    : 'Toca para abrir los ajustes de inicio';
 }
 
 /* ── Apariencia ── */
@@ -834,9 +1174,12 @@ function applyAppearance() {
   root.setProperty('--icon-size', `${state.iconSize}px`);
   root.setProperty('--icon-radius', SHAPES[state.iconShape]);
   root.setProperty('--cols', String(state.columns));
+  root.setProperty('--dcols', String(state.drawerCols));
   root.setProperty('--dim', (state.dim / 100).toFixed(2));
   const body = document.body;
   body.classList.toggle('hide-labels', !state.labels);
+  body.classList.remove('clock-medium', 'clock-small');
+  if (state.clockSize !== 'large') body.classList.add(`clock-${state.clockSize}`);
   WALLPAPERS.forEach(name => body.classList.remove(`wallpaper-${name}`));
   body.classList.remove('wallpaper-custom');
   if (customWallpaper) {
@@ -852,10 +1195,48 @@ function applyAppearance() {
   $('columns').value = String(state.columns);
   $('labelsToggle').checked = state.labels;
   $('clock24Toggle').checked = state.clock24;
+  $('drawerCols').value = String(state.drawerCols);
+  $('sortOrder').value = state.sort;
+  $('clockSize').value = state.clockSize;
+  $('batteryToggle').checked = state.showBattery;
+  $('noteToggle').checked = state.showNote;
+  $('hapticsToggle').checked = state.haptics;
+  $('swipeDown').value = state.swipeDown;
+  $('engine').value = state.engine;
   $('wallpaper').value = state.wallpaper;
   $('dimRange').value = String(state.dim);
   $$('.swatch').forEach(s => s.classList.toggle('selected', s.dataset.color.toLowerCase() === state.accent.toLowerCase()));
+  renderNote();
   updateClock();
+  updateBattery();
+}
+
+/* ── Nota rápida y batería ── */
+let noteTimer = null;
+function autosizeNote() {
+  const area = $('noteInput');
+  if (area.offsetParent === null) return;
+  area.style.height = 'auto';
+  area.style.height = `${Math.min(160, Math.max(64, area.scrollHeight))}px`;
+}
+function renderNote() {
+  $('noteCard').classList.toggle('hidden', !state.showNote);
+  if (document.activeElement !== $('noteInput')) $('noteInput').value = state.note;
+  autosizeNote();
+}
+async function updateBattery() {
+  const badge = $('battery');
+  if (!state.showBattery) { badge.classList.add('hidden'); return; }
+  let info = null;
+  const result = await native('getBattery', undefined, { quiet: true });
+  if (result && Number.isFinite(result.level)) info = result;
+  else if (navigator.getBattery) {
+    try { const battery = await navigator.getBattery(); info = { level: Math.round(battery.level * 100), charging: battery.charging }; }
+    catch { /* sin datos */ }
+  }
+  if (!info) { badge.classList.add('hidden'); return; }
+  badge.textContent = `${info.charging ? '⚡' : '🔋'} ${info.level}%`;
+  badge.classList.remove('hidden');
 }
 function buildSwatches() {
   const host = $('swatches');
@@ -932,16 +1313,7 @@ async function exportBackup() {
   showToast('Copia exportada · si no se descarga, usa «Copiar al portapapeles»', 3500);
 }
 async function copyBackup() {
-  const json = JSON.stringify(backupObject());
-  try { await navigator.clipboard.writeText(json); }
-  catch {
-    const area = document.createElement('textarea');
-    area.value = json; area.style.cssText = 'position:fixed;opacity:0';
-    document.body.append(area); area.select();
-    const ok = document.execCommand?.('copy'); area.remove();
-    if (!ok) return showToast('No se pudo copiar la copia');
-  }
-  showToast('Copia copiada al portapapeles');
+  await copyText(JSON.stringify(backupObject()), 'Copia copiada al portapapeles');
 }
 function importBackup(file) {
   if (file.size > 8 * 1024 * 1024) return showToast('Archivo de copia demasiado grande');
@@ -975,15 +1347,25 @@ function resetAll() {
 /* ── Gestos ── */
 let swipe = null;
 const atBottom = el => el.scrollTop + el.clientHeight >= el.scrollHeight - 2;
+async function swipeDownAction() {
+  if (state.swipeDown === 'none') return;
+  if (state.swipeDown === 'notifications' && (await native('expandNotifications', undefined, { quiet: true })) !== null) return;
+  openDrawer();
+  setTimeout(() => $('appSearch').focus(), 140);
+}
 $('homeScreen').addEventListener('touchstart', event => {
   const t = event.changedTouches[0];
-  swipe = { x: t.clientX, y: t.clientY, bottom: atBottom($('homeScreen')) };
+  swipe = event.target.closest('textarea') ? null
+    : { x: t.clientX, y: t.clientY, bottom: atBottom($('homeScreen')), top: $('homeScreen').scrollTop <= 0 };
 }, { passive: true });
 $('homeScreen').addEventListener('touchend', event => {
-  if (!swipe) return;
+  if (!swipe || editing || dragging) { swipe = null; return; }
   const t = event.changedTouches[0];
-  const dy = swipe.y - t.clientY, dx = Math.abs(swipe.x - t.clientX);
-  if (dy > 60 && dy > dx * 1.3 && swipe.bottom && !layers.length) openDrawer();
+  const up = swipe.y - t.clientY, dx = Math.abs(swipe.x - t.clientX);
+  if (!layers.length) {
+    if (up > 60 && up > dx * 1.3 && swipe.bottom) openDrawer();
+    else if (-up > 80 && -up > dx * 1.3 && swipe.top) swipeDownAction();
+  }
   swipe = null;
 }, { passive: true });
 $('drawerScreen').addEventListener('touchstart', event => {
@@ -998,6 +1380,7 @@ $('drawerScreen').addEventListener('touchend', event => {
   if (dy > 90 && dy > dx * 1.3 && swipe.top && $('appList').scrollTop <= 0 && document.activeElement !== $('appSearch')) closeLayer('drawerScreen');
   swipe = null;
 }, { passive: true });
+
 const rail = $('alphaRail');
 rail.addEventListener('pointerdown', event => { rail.setPointerCapture?.(event.pointerId); scrubRail(event); });
 rail.addEventListener('pointermove', event => { if (rail.hasPointerCapture?.(event.pointerId)) scrubRail(event); });
@@ -1019,13 +1402,36 @@ $$('.filter-tab').forEach(tab => tab.addEventListener('click', () => {
   drawerFilter = tab.dataset.filter; updateFilterTabs(); renderDrawer(); $('appList').scrollTop = 0;
 }));
 
-$('settingsButton').addEventListener('click', () => { updateSettingsSummaries(); openLayer('settingsScreen'); });
+$('settingsButton').addEventListener('click', () => { updateSettingsSummaries(); refreshLauncherStatus(); openLayer('settingsScreen'); });
 $('appearanceButton').addEventListener('click', () => openLayer('appearanceScreen'));
 $('dockButton').addEventListener('click', openDockPicker);
-$('hiddenButton').addEventListener('click', openHiddenPicker);
+$('hiddenButton').addEventListener('click', async () => {
+  if (await requirePin('Las aplicaciones ocultas están protegidas.')) openHiddenPicker();
+});
+$('pinButton').addEventListener('click', managePin);
+$('launcherButton').addEventListener('click', () => native('openHomeSettings'));
+$('diagButton').addEventListener('click', () => copyText(JSON.stringify({
+  version: APP_VERSION, native: Capacitor.isNativePlatform(), apps: apps.length, profile: state.profile,
+  userAgent: navigator.userAgent, errors: errorLog
+}, null, 2), 'Diagnóstico copiado'));
+$('promptForm').addEventListener('submit', event => { event.preventDefault(); submitPrompt(); });
 $('profilesButton').addEventListener('click', () => { renderProfiles(); openLayer('profilesScreen'); });
 $('profileChip').addEventListener('click', () => setProfile(PROFILE_NAMES[(PROFILE_NAMES.indexOf(state.profile) + 1) % PROFILE_NAMES.length]));
-$('editFavorites').addEventListener('click', () => { editing = !editing; renderHome(); });
+$('editFavorites').addEventListener('click', () => {
+  editing = !editing;
+  renderHome();
+  if (editing) showToast('Arrastra para reordenar · toca − para quitar');
+});
+attachReorder($('favorites'), order => {
+  const profile = activeProfile();
+  profile.favorites = mergeOrder(profile.favorites, order);
+  saveState(); renderHome();
+});
+attachReorder($('dock'), order => {
+  const profile = activeProfile();
+  profile.dock = mergeOrder(profile.dock, order).slice(0, MAX_DOCK);
+  saveState(); renderHome();
+});
 $('createFolder').addEventListener('click', () => createFolder());
 
 $('folderName').addEventListener('change', commitFolderName);
@@ -1039,6 +1445,21 @@ $('accentInput').addEventListener('input', event => { state.accent = event.targe
 $('iconSize').addEventListener('change', event => change('iconSize', Number(event.target.value)));
 $('iconShape').addEventListener('change', event => change('iconShape', event.target.value));
 $('columns').addEventListener('change', event => change('columns', Number(event.target.value)));
+$('drawerCols').addEventListener('change', event => change('drawerCols', Number(event.target.value)));
+$('sortOrder').addEventListener('change', event => change('sort', event.target.value, { render: true }));
+$('clockSize').addEventListener('change', event => change('clockSize', event.target.value));
+$('batteryToggle').addEventListener('change', event => change('showBattery', event.target.checked));
+$('noteToggle').addEventListener('change', event => change('showNote', event.target.checked));
+$('hapticsToggle').addEventListener('change', event => change('haptics', event.target.checked));
+$('swipeDown').addEventListener('change', event => change('swipeDown', event.target.value));
+$('engine').addEventListener('change', event => change('engine', event.target.value));
+$('noteInput').addEventListener('input', () => {
+  state.note = $('noteInput').value.slice(0, 600);
+  autosizeNote();
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(saveState, 400);
+});
+$('clearNote').addEventListener('click', () => { state.note = ''; $('noteInput').value = ''; autosizeNote(); saveState(); });
 $('labelsToggle').addEventListener('change', event => change('labels', event.target.checked));
 $('clock24Toggle').addEventListener('change', event => change('clock24', event.target.checked));
 $('wallpaper').addEventListener('change', event => {
@@ -1056,7 +1477,11 @@ $('backupExport').addEventListener('click', exportBackup);
 $('backupCopy').addEventListener('click', copyBackup);
 $('backupImport').addEventListener('click', () => $('backupInput').click());
 $('backupInput').addEventListener('change', event => { if (event.target.files[0]) importBackup(event.target.files[0]); event.target.value = ''; });
-$('resetAll').addEventListener('click', event => armConfirm(event.currentTarget, 'Toca otra vez para confirmar', resetAll));
+$('resetAll').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  if (!button.dataset.armed && state.pinHash && !(await requirePin('Confirma para restablecer el launcher.'))) return;
+  armConfirm(button, 'Toca otra vez para confirmar', resetAll);
+});
 
 $$('.close-sheet').forEach(button => button.addEventListener('click', () => closeLayer(button.closest('.sheet, .folder-overlay').id)));
 $$('.sheet, .folder-overlay').forEach(overlay => overlay.addEventListener('click', event => {
@@ -1071,6 +1496,42 @@ document.addEventListener('visibilitychange', () => {
   scheduleClock();
   if (Date.now() - lastLoad > 15000) loadApps({ silent: true });
 });
+
+/* Pulsación larga en el fondo del escritorio: accesos rápidos. */
+(() => {
+  const home = $('homeScreen');
+  let timer = null, sx = 0, sy = 0;
+  const clear = () => { clearTimeout(timer); timer = null; };
+  home.addEventListener('pointerdown', event => {
+    if (editing || event.button > 0 || event.target.closest('.app-item, .folder-tile, button, textarea, input')) return;
+    sx = event.clientX; sy = event.clientY; clear();
+    timer = setTimeout(() => {
+      timer = null; haptic();
+      showMenu([
+        { label: 'Apariencia', action: () => { openLayer('settingsScreen'); openLayer('appearanceScreen'); } },
+        { label: 'Ajustes', action: () => { updateSettingsSummaries(); refreshLauncherStatus(); openLayer('settingsScreen'); } },
+        { label: 'Editar escritorio', action: () => { editing = true; renderHome(); showToast('Arrastra para reordenar · toca − para quitar'); } },
+        { label: `Perfil: ${state.profile} → siguiente`, action: () => setProfile(PROFILE_NAMES[(PROFILE_NAMES.indexOf(state.profile) + 1) % PROFILE_NAMES.length]) }
+      ], pointAnchor(sx, sy));
+    }, 550);
+  });
+  home.addEventListener('pointermove', event => { if (timer && Math.hypot(event.clientX - sx, event.clientY - sy) > 10) clear(); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(type => home.addEventListener(type, clear));
+})();
+
+/* Eventos del sistema: Home pulsado y apps instaladas o eliminadas. */
+window.addEventListener('pkhome', () => {
+  resetLayers();
+  if (editing) { editing = false; renderHome(); }
+  $('homeScreen').scrollTo?.({ top: 0, behavior: 'smooth' });
+});
+let changeTimer = null;
+try {
+  Promise.resolve(PKApps.addListener?.('appsChanged', () => {
+    clearTimeout(changeTimer);
+    changeTimer = setTimeout(() => loadApps({ silent: true }), 800);
+  })).catch(() => {});
+} catch { /* sin eventos nativos */ }
 
 /* El botón Atrás de Android cierra capas y nunca saca al usuario del launcher. */
 try {
