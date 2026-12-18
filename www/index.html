@@ -13,7 +13,7 @@
   <header class="status-row">
     <div>
       <div class="clock-row"><span id="clock">--:--</span><small id="clockPeriod"></small></div>
-      <div id="date"></div>
+      <div class="meta-row"><span id="date"></span><span id="battery" class="battery hidden"></span></div>
     </div>
     <button id="settingsButton" class="round-btn" type="button" aria-label="Ajustes">⚙</button>
   </header>
@@ -23,6 +23,11 @@
       <span id="greeting">Bienvenido</span>
       <button id="profileChip" class="chip" type="button" aria-label="Cambiar de perfil">Personal</button>
     </div>
+
+    <section id="noteCard" class="home-section note-card hidden" aria-labelledby="noteTitle">
+      <header class="section-head"><h2 id="noteTitle">Nota rápida</h2><button id="clearNote" class="link-btn" type="button">Borrar</button></header>
+      <textarea id="noteInput" rows="2" maxlength="600" placeholder="Escribe algo para recordar…" aria-label="Nota rápida" spellcheck="false"></textarea>
+    </section>
 
     <section class="home-section" aria-labelledby="favTitle">
       <header class="section-head">
@@ -61,6 +66,8 @@
       <button class="filter-tab" type="button" data-filter="favorites">Favoritas</button>
       <button class="filter-tab" type="button" data-filter="recent">Recientes</button>
       <button class="filter-tab" type="button" data-filter="top">Frecuentes</button>
+      <button class="filter-tab" type="button" data-filter="games">Juegos</button>
+      <button class="filter-tab" type="button" data-filter="new">Nuevas</button>
     </nav>
     <div class="drawer-body">
       <div id="appList" class="app-grid drawer-grid"></div>
@@ -79,12 +86,15 @@
       <button class="setting-item" id="appearanceButton" type="button"><span class="si-text"><b>Apariencia</b><small>Colores, iconos, reloj y fondos</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="dockButton" type="button"><span class="si-text"><b>Dock</b><small id="dockSummary">Hasta 5 aplicaciones</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="hiddenButton" type="button"><span class="si-text"><b>Aplicaciones ocultas</b><small id="hiddenSummary">Ocultar o restaurar aplicaciones</small></span><span class="chev">›</span></button>
+      <button class="setting-item" id="launcherButton" type="button"><span class="si-text"><b>Launcher predeterminado</b><small id="launcherSummary">Comprobando…</small></span><span class="chev">›</span></button>
+      <button class="setting-item" id="pinButton" type="button"><span class="si-text"><b>Bloqueo con PIN</b><small id="pinSummary">Protege las aplicaciones ocultas</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="profilesButton" type="button"><span class="si-text"><b>Perfiles</b><small>Escritorios independientes</small></span><span class="chev">›</span></button>
       <button class="setting-item" id="backupExport" type="button"><span class="si-text"><b>Exportar copia de seguridad</b><small>Guardar o compartir como archivo</small></span><span class="chev">↓</span></button>
       <button class="setting-item" id="backupCopy" type="button"><span class="si-text"><b>Copiar copia al portapapeles</b><small>Útil si no se puede guardar el archivo</small></span><span class="chev">⧉</span></button>
       <button class="setting-item" id="backupImport" type="button"><span class="si-text"><b>Importar copia de seguridad</b><small>Restaurar desde un archivo .json</small></span><span class="chev">↑</span></button>
       <input id="backupInput" type="file" accept="application/json,.json" hidden>
       <button class="setting-item danger-text" id="resetAll" type="button"><span class="si-text"><b>Restablecer launcher</b><small>Borra favoritos, carpetas y ajustes</small></span><span class="chev">⟲</span></button>
+      <button class="setting-item" id="diagButton" type="button"><span class="si-text"><b>Copiar diagnóstico</b><small id="aboutText">PKLauncher Nova</small></span><span class="chev">⧉</span></button>
       <p class="hint-text">Los cambios se guardan automáticamente en este dispositivo.</p>
     </div>
   </section>
@@ -101,10 +111,23 @@
         <select id="iconSize"><option value="44">Pequeño</option><option value="52">Normal</option><option value="60">Grande</option><option value="68">Extra grande</option></select></label>
       <label class="setting-control"><span>Forma de iconos</span>
         <select id="iconShape"><option value="rounded">Redondeada</option><option value="circle">Círculo</option><option value="original">Original</option></select></label>
-      <label class="setting-control"><span>Columnas</span>
+      <label class="setting-control"><span>Columnas del escritorio</span>
         <select id="columns"><option value="4">4 columnas</option><option value="5">5 columnas</option></select></label>
+      <label class="setting-control"><span>Columnas del cajón</span>
+        <select id="drawerCols"><option value="4">4 columnas</option><option value="5">5 columnas</option><option value="6">6 columnas</option></select></label>
+      <label class="setting-control"><span>Orden del cajón</span>
+        <select id="sortOrder"><option value="az">A–Z</option><option value="recent">Instaladas recientemente</option><option value="top">Más usadas</option></select></label>
+      <label class="setting-control"><span>Tamaño del reloj</span>
+        <select id="clockSize"><option value="large">Grande</option><option value="medium">Mediano</option><option value="small">Pequeño</option></select></label>
       <label class="setting-control"><span>Nombres en el escritorio</span><input id="labelsToggle" class="switch" type="checkbox"></label>
       <label class="setting-control"><span>Reloj de 24 horas</span><input id="clock24Toggle" class="switch" type="checkbox"></label>
+      <label class="setting-control"><span>Mostrar batería</span><input id="batteryToggle" class="switch" type="checkbox"></label>
+      <label class="setting-control"><span>Mostrar nota rápida</span><input id="noteToggle" class="switch" type="checkbox"></label>
+      <label class="setting-control"><span>Vibración al mantener pulsado</span><input id="hapticsToggle" class="switch" type="checkbox"></label>
+      <label class="setting-control"><span>Deslizar hacia abajo</span>
+        <select id="swipeDown"><option value="notifications">Abrir notificaciones</option><option value="search">Buscar apps</option><option value="none">Nada</option></select></label>
+      <label class="setting-control"><span>Buscador web</span>
+        <select id="engine"><option value="google">Google</option><option value="duckduckgo">DuckDuckGo</option><option value="bing">Bing</option></select></label>
       <label class="setting-control"><span>Fondo</span>
         <select id="wallpaper">
           <option value="nova">Nova</option><option value="midnight">Medianoche</option><option value="aurora">Aurora</option>
@@ -155,6 +178,20 @@
       <div id="pickerList" class="management-list"></div>
       <button id="pickerDone" class="primary-btn" type="button">Listo</button>
     </div>
+  </section>
+
+  <!-- Diálogo de texto (renombrar, PIN…) -->
+  <section id="promptScreen" class="sheet hidden" role="dialog" aria-modal="true" aria-label="Entrada de texto">
+    <form id="promptForm" class="sheet-card prompt-card" autocomplete="off">
+      <header class="sheet-title">
+        <div><small id="promptKicker"></small><h2 id="promptTitle"></h2></div>
+        <button class="round-btn close-sheet" type="button" aria-label="Cerrar">×</button>
+      </header>
+      <p id="promptHint" class="hint-text"></p>
+      <input id="promptInput" class="search-field" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Valor">
+      <p id="promptError" class="error-text" role="alert"></p>
+      <button id="promptOk" class="primary-btn" type="submit">Guardar</button>
+    </form>
   </section>
 
   <div id="contextMenu" class="context-menu hidden" role="menu"></div>
